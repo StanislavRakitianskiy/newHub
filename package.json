@@ -11,7 +11,11 @@
     "down": "docker compose --profile tunnel down",
     "logs": "docker compose --profile tunnel logs -f --tail=100",
     "rebuild": "docker compose up -d --build web",
-    "tunnel": "docker compose --profile tunnel up -d ngrok"
+    "tunnel": "docker compose --profile tunnel up -d ngrok",
+    "test": "vitest run",
+    "seed:demo": "tsx scripts/seed-demo.ts",
+    "seed:clear": "tsx scripts/seed-clear.ts",
+    "tools": "docker compose --profile tools run --rm tools"
   },
   "dependencies": {
     "jose": "^6.3.1",
@@ -24,13 +28,15 @@
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
-    "@types/node": "^20",
+    "@types/node": "^22.20.8",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "babel-plugin-react-compiler": "1.0.0",
     "eslint": "^10",
     "eslint-config-next": "16.5.2",
     "tailwindcss": "4.3.3",
-    "typescript": "^5"
+    "tsx": "^4.23.16",
+    "typescript": "^5",
+    "vitest": "^5.1.2"
   }
 }

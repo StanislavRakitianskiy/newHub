@@ -56,6 +56,19 @@ npm run tunnel    # docker compose --profile tunnel up -d ngrok
 | `npm run rebuild` | перезібрати й перезапустити лише web              |
 | `npm run tunnel`  | запустити тунель ngrok                            |
 
+### Демо-дані та скрипти
+
+MongoDB назовні не відкрита, тому скрипти запускаються в одноразовому контейнері `tools` (профіль `tools`) у мережі Docker:
+
+```bash
+docker compose --profile tools run --rm tools npm run seed:demo   # 33 демо-пости (demo: true)
+docker compose --profile tools run --rm tools npm run seed:clear  # видалити лише демо-пости
+```
+
+Скорочено: `npm run tools -- npm run seed:demo`. Після зміни залежностей перезберіть образ: `docker compose --profile tools build tools`.
+
+Тести: `npm test` (vitest).
+
 Дані MongoDB і n8n живуть у томах `newshub_mongo_data` і `newshub_n8n_data`. Повне видалення разом з даними: `docker compose --profile tunnel down -v`.
 
 ### Локальна розробка без Docker

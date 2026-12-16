@@ -1,5 +1,5 @@
 import { connection } from "next/server";
-import { getDb } from "@/lib/mongo";
+import { getDb } from "@/lib/db";
 
 export async function GET() {
   // Opt out of prerendering: health must be checked on every request.

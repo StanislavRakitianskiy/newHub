@@ -85,6 +85,29 @@ services:
     networks:
       - newshub
 
+  tools:
+    # One-off Node scripts (seed etc.) inside the Docker network, where Mongo is reachable.
+    # Usage: docker compose --profile tools run --rm tools npm run seed:demo
+    profiles: ["tools"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+      # Stage with Linux node_modules installed from the lockfile.
+      target: deps
+    image: newshub-tools:latest
+    working_dir: /app
+    environment:
+      MONGODB_URI: ${MONGODB_URI}
+    volumes:
+      - ./:/app
+      # Keep the image's Linux node_modules instead of the host's ones.
+      - /app/node_modules
+    depends_on:
+      mongo:
+        condition: service_healthy
+    networks:
+      - newshub
+
 networks:
   newshub:
     name: newshub
