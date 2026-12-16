@@ -1,0 +1,94 @@
+name: newshub
+
+# Values in ${...} come from the .env file next to this compose file.
+# Each service gets only the variables it needs.
+
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: newshub-web:latest
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      MONGODB_URI: ${MONGODB_URI}
+      AUTH_PASSWORD: ${AUTH_PASSWORD}
+      SESSION_SECRET: ${SESSION_SECRET}
+      N8N_WEBHOOK_URL: ${N8N_WEBHOOK_URL}
+      N8N_WEBHOOK_SECRET: ${N8N_WEBHOOK_SECRET}
+      INTERNAL_API_SECRET: ${INTERNAL_API_SECRET}
+    depends_on:
+      mongo:
+        condition: service_healthy
+    # Healthcheck (GET /api/health, which pings Mongo) is defined in the Dockerfile.
+    networks:
+      - newshub
+
+  mongo:
+    image: mongo:8
+    restart: unless-stopped
+    # No "ports": reachable only inside the Docker network as mongo:27017.
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - newshub
+
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:latest
+    restart: unless-stopped
+    ports:
+      # Editor UI only on the host loopback, never on external interfaces.
+      - "127.0.0.1:5678:5678"
+    environment:
+      GENERIC_TIMEZONE: Europe/Kyiv
+      TZ: Europe/Kyiv
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY}
+      N8N_HOST: n8n
+      N8N_PORT: 5678
+      N8N_PROTOCOL: http
+      # Base URL n8n uses for webhook URLs: http://n8n:5678/webhook/<path>
+      WEBHOOK_URL: http://n8n:5678/
+      # The editor is opened from the host as http://localhost:5678
+      N8N_EDITOR_BASE_URL: http://localhost:5678/
+      N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
+      N8N_DIAGNOSTICS_ENABLED: "false"
+    volumes:
+      - n8n_data:/home/node/.n8n
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:5678/healthz >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - newshub
+
+  ngrok:
+    image: ngrok/ngrok:latest
+    # Starts only with: docker compose --profile tunnel up -d
+    profiles: ["tunnel"]
+    restart: unless-stopped
+    command: ["http", "--url=${NGROK_DOMAIN}", "web:3000"]
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN}
+    depends_on:
+      web:
+        condition: service_healthy
+    networks:
+      - newshub
+
+networks:
+  newshub:
+    name: newshub
+
+volumes:
+  mongo_data:
+  n8n_data:

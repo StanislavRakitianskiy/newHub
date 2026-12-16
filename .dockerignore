@@ -1,0 +1,21 @@
+# Never send secrets or local build output into the image build context.
+.env
+.env*.local
+.git
+.gitignore
+node_modules
+.next
+out
+build
+coverage
+npm-debug.log*
+*.tsbuildinfo
+next-env.d.ts
+Dockerfile
+docker-compose.yml
+.dockerignore
+docs
+n8n
+README.md
+CLAUDE.md
+.claude

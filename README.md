@@ -1,36 +1,68 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# News Hub
 
-## Getting Started
+Персональний веб-застосунок новин: відділення **AI Automation** і **Футбол**, новини збирає n8n, ШІ скорочує їх до постів українською. Next.js показує готові дані з MongoDB.
 
-First, run the development server:
+Архітектура: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Запуск
+
+Потрібен Docker з Compose v2 (Docker Desktop на Windows/macOS).
+
+### 1. Змінні середовища
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+cp .env.example .env
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Заповніть усі значення в `.env`. Секрети можна згенерувати так:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+`N8N_ENCRYPTION_KEY` задайте один раз і не змінюйте: з іншим ключем n8n не зможе прочитати збережені облікові дані.
 
-## Learn More
+### 2. Старт
 
-To learn more about Next.js, take a look at the following resources:
+```bash
+npm run up        # docker compose up -d --build: web + mongo + n8n
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+| Сервіс | Адреса з хоста                   | Усередині мережі Docker     |
+|--------|----------------------------------|-----------------------------|
+| web    | http://localhost:3000            | `http://web:3000`           |
+| n8n    | http://localhost:5678 (лише 127.0.0.1) | `http://n8n:5678`     |
+| mongo  | недоступна                       | `mongodb://mongo:27017`     |
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Перевірка: http://localhost:3000/api/health повертає `{"status":"ok","mongo":{"status":"up",...}}` (HTTP 200) або HTTP 503, якщо MongoDB недоступна.
 
-## Deploy on Vercel
+Вебхуки n8n для інших сервісів мають вигляд `http://n8n:5678/webhook/<path>` (саме так їх показує і редактор n8n).
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+### 3. Тунель ngrok (за потреби)
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```bash
+npm run tunnel    # docker compose --profile tunnel up -d ngrok
+```
+
+Відкриває назовні **лише web** на статичному домені `NGROK_DOMAIN` (потрібен `NGROK_AUTHTOKEN`). Без профілю `tunnel` ngrok не стартує.
+
+### Команди
+
+| Команда           | Що робить                                         |
+|-------------------|---------------------------------------------------|
+| `npm run up`      | зібрати й підняти стек (без ngrok)                |
+| `npm run down`    | зупинити й видалити контейнери (разом з ngrok); томи з даними лишаються |
+| `npm run logs`    | стежити за логами всіх сервісів                   |
+| `npm run rebuild` | перезібрати й перезапустити лише web              |
+| `npm run tunnel`  | запустити тунель ngrok                            |
+
+Дані MongoDB і n8n живуть у томах `newshub_mongo_data` і `newshub_n8n_data`. Повне видалення разом з даними: `docker compose --profile tunnel down -v`.
+
+### Локальна розробка без Docker
+
+```bash
+npm install
+npm run dev       # http://localhost:3000
+```
+
+Для цього MongoDB має бути доступна за адресою з `MONGODB_URI` (у Docker-стеку `mongo` назовні не відкрита).
