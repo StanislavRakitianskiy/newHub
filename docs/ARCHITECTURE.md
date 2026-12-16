@@ -1,0 +1,90 @@
+# Архітектура News Hub
+
+## Компоненти
+
+| Сервіс  | Роль                                                                 | Доступ ззовні  |
+|---------|----------------------------------------------------------------------|----------------|
+| web     | Next.js: UI, авторизація, API для запуску оновлення та конфігу       | так (ngrok)    |
+| n8n     | Збір джерел, дедуплікація, повний текст, LLM-скорочення, запис у БД  | ні             |
+| MongoDB | Колекції `articles`, `refresh_runs`                                   | ні             |
+| ngrok   | Тунель лише до web                                                   | —              |
+
+## Потік оновлення
+
+```
+[Кнопка «Оновити»]
+      │
+      ▼
+POST /api/refresh  (сесія)
+      │  1. створює запис refresh_runs { status: "running" }
+      │  2. викликає вебхук n8n:
+      │       POST N8N_WEBHOOK_URL
+      │       Header: X-Webhook-Secret: <N8N_WEBHOOK_SECRET>
+      │       Body:   { "runId": "<id>" }
+      │     n8n відповідає одразу (не чекає завершення)
+      │  3. повертає { runId, status }
+      ▼
+n8n workflow
+      │  1. GET /api/internal/config  (Header: X-Internal-Secret) → home + sections
+      │  2. збирає джерела
+      │  3. відсікає дублі за urlHash
+      │  4. завантажує повний текст нових статей
+      │  5. викликає LLM (titleUk, summaryUk, tags, importance)
+      │  6. upsert у articles
+      │  7. оновлює refresh_runs → status "done" або "failed" (+ stats, error)
+      ▼
+UI опитує GET /api/refresh/status кожні 3 секунди, доки status = "running"
+```
+
+## Колекція `articles`
+
+| Поле             | Тип        | Опис                                                                 |
+|------------------|------------|----------------------------------------------------------------------|
+| `urlHash`        | string     | Унікальний. sha256 нормалізованого URL                               |
+| `url`            | string     | Посилання на оригінал                                                |
+| `sectionId`      | string     | Ідентифікатор відділення; `'home'` — для топ-3 головної              |
+| `tabId`          | string?    | Вкладка всередині відділення (необов'язково)                         |
+| `sourceId`       | string     | Ідентифікатор джерела з конфігу                                      |
+| `originalTitle`  | string     | Оригінальний заголовок                                               |
+| `titleUk`        | string     | Заголовок українською                                                |
+| `summaryUk`      | string     | Скорочений пост українською, до `targetChars` символів               |
+| `tags`           | string[]   | Теги                                                                 |
+| `importance`     | number     | Важливість 1–10                                                      |
+| `publishedAt`    | Date       | Дата публікації оригіналу                                            |
+| `fetchedAt`      | Date       | Коли статтю зібрано (основа для TTL)                                 |
+| `originalLength` | number     | Довжина оригінального тексту, символів                               |
+
+## Колекція `refresh_runs`
+
+| Поле         | Тип                                   | Опис                                  |
+|--------------|---------------------------------------|---------------------------------------|
+| `status`     | `'running' \| 'done' \| 'failed'`     | Стан запуску                          |
+| `startedAt`  | Date                                  | Початок                               |
+| `finishedAt` | Date?                                 | Завершення                            |
+| `progress`   | `{ done: number, total: number }`     | Прогрес обробки                       |
+| `stats`      | `{ found, new, summarized, skipped, errors }` (numbers) | Підсумкова статистика |
+| `error`      | string?                               | Текст помилки для `failed`            |
+
+Запуск, що висить у `running` довше **15 хвилин**, вважається завислим.
+
+## Індекси
+
+- `articles`: `{ urlHash: 1 }` — unique
+- `articles`: `{ sectionId: 1, tabId: 1, publishedAt: -1 }`
+- `articles`: `{ fetchedAt: 1 }` — TTL, `expireAfterSeconds: 3888000` (45 днів)
+
+## API
+
+| Метод та шлях                | Авторизація              | Відповідь                          |
+|------------------------------|--------------------------|------------------------------------|
+| `POST /api/refresh`          | сесія                    | `{ runId, status }`                |
+| `GET /api/refresh/status`    | сесія                    | останній запуск з `refresh_runs`   |
+| `GET /api/internal/config`   | заголовок `X-Internal-Secret` | `{ home, sections }`          |
+
+## Безпека
+
+- Єдиний пароль (`AUTH_PASSWORD`); сесія — підписаний JWT (`jose`, `SESSION_SECRET`) у httpOnly-cookie.
+- web → n8n: `X-Webhook-Secret` (`N8N_WEBHOOK_SECRET`).
+- n8n → web: `X-Internal-Secret` (`INTERNAL_API_SECRET`).
+- ngrok виставляє назовні лише web. n8n і MongoDB доступні тільки у внутрішній мережі Docker.
+- Секрети лише у змінних середовища, ніколи в коді чи в репозиторії.
