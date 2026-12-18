@@ -86,7 +86,7 @@ UI опитує GET /api/refresh/status кожні 3 секунди, доки st
 ## Безпека
 
 - Єдиний пароль (`AUTH_PASSWORD`, порівняння constant-time); сесія — підписаний JWT (`jose`, HS256, `SESSION_SECRET`) у httpOnly-cookie на 30 днів.
-- `src/proxy.ts` (колишній middleware) пускає без сесії лише `/login`, `/api/auth/login`, `/api/health`, `/api/internal/config` і статику; сторінки → редірект на `/login`, API → 401.
+- `src/proxy.ts` (колишній middleware) пускає без сесії лише `/login`, `/api/auth/login`, `/api/health`, `/api/internal/config` і статику; сторінки → редірект на `/login`, API → 401. Для `/<id>`, якого немає в `config/sections.ts`, Proxy одразу відповідає 404 (сторінка `[sectionId]` зі стрімінгом не може повернути цей статус сама); нову сторінку верхнього рівня треба додати в `STATIC_TOP_LEVEL_SEGMENTS`.
 - Захист від перебору: не більше 5 невдалих входів з IP за 15 хв (у пам'яті процесу), далі 429; IP — крайній правий запис `X-Forwarded-For` (його додає ngrok).
 - web → n8n: `X-Webhook-Secret` (`N8N_WEBHOOK_SECRET`).
 - n8n → web: `X-Internal-Secret` (`INTERNAL_API_SECRET`).

@@ -66,6 +66,11 @@ export function formatDateTime(date: Date): string {
   return dateTimeFormat.format(date);
 }
 
+// True when data last updated at `date` is older than siteConfig.staleAfterHours.
+export function isStale(date: Date, now: Date): boolean {
+  return now.getTime() - date.getTime() > siteConfig.staleAfterHours * HOUR_MS;
+}
+
 // "щойно", "5 хв тому", "3 год тому", "учора", "4 дн. тому"; older than a week: "12 грудня".
 export function formatRelative(date: Date, now: Date): string {
   const diff = now.getTime() - date.getTime();

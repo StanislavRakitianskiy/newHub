@@ -2,7 +2,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { siteConfig } from "@config/site";
 import { ArticleCard } from "@/components/ArticleCard";
-import { formatDateTime, formatLongDate, formatRelative, greetingFor } from "@/lib/format";
+import { formatDateTime, formatLongDate, formatRelative, greetingFor, isStale } from "@/lib/format";
 import { getLastRun, getTopNews, type RefreshRun } from "@/lib/repo/articles";
 
 // With cacheComponents enabled, `dynamic = "force-dynamic"` is not supported:
@@ -89,7 +89,7 @@ function LastRunInfo({ run, now }: { run: RefreshRun | null; now: Date }) {
   }
 
   const at = run.finishedAt ?? run.startedAt;
-  const isStale = now.getTime() - at.getTime() > siteConfig.staleAfterHours * 60 * 60 * 1000;
+  const stale = isStale(at, now);
   const problem =
     run.status === "failed" ? "завершилось з помилкою" : run.isStuck ? "зависло" : null;
 
@@ -100,7 +100,7 @@ function LastRunInfo({ run, now }: { run: RefreshRun | null; now: Date }) {
         {formatDateTime(at)} ({formatRelative(at, now)})
       </time>
       {problem && <span className="text-red-600 dark:text-red-400"> — {problem}</span>}
-      {!problem && isStale && <span> — дані могли застаріти</span>}
+      {!problem && stale && <span> — дані могли застаріти</span>}
     </p>
   );
 }
