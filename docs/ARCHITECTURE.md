@@ -77,13 +77,17 @@ UI опитує GET /api/refresh/status кожні 3 секунди, доки st
 
 | Метод та шлях                | Авторизація              | Відповідь                          |
 |------------------------------|--------------------------|------------------------------------|
+| `POST /api/auth/login`       | — (`{ password }`)       | `{ ok }` + cookie; 401, 429        |
+| `POST /api/auth/logout`      | сесія                    | 303 → `/login`, cookie очищено     |
 | `POST /api/refresh`          | сесія                    | `{ runId, status }`                |
 | `GET /api/refresh/status`    | сесія                    | останній запуск з `refresh_runs`   |
 | `GET /api/internal/config`   | заголовок `X-Internal-Secret` | `{ home, sections }`          |
 
 ## Безпека
 
-- Єдиний пароль (`AUTH_PASSWORD`); сесія — підписаний JWT (`jose`, `SESSION_SECRET`) у httpOnly-cookie.
+- Єдиний пароль (`AUTH_PASSWORD`, порівняння constant-time); сесія — підписаний JWT (`jose`, HS256, `SESSION_SECRET`) у httpOnly-cookie на 30 днів.
+- `src/proxy.ts` (колишній middleware) пускає без сесії лише `/login`, `/api/auth/login`, `/api/health`, `/api/internal/config` і статику; сторінки → редірект на `/login`, API → 401.
+- Захист від перебору: не більше 5 невдалих входів з IP за 15 хв (у пам'яті процесу), далі 429; IP — крайній правий запис `X-Forwarded-For` (його додає ngrok).
 - web → n8n: `X-Webhook-Secret` (`N8N_WEBHOOK_SECRET`).
 - n8n → web: `X-Internal-Secret` (`INTERNAL_API_SECRET`).
 - ngrok виставляє назовні лише web. n8n і MongoDB доступні тільки у внутрішній мережі Docker.
