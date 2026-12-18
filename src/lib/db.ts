@@ -1,5 +1,6 @@
 import { MongoClient, MongoServerError, type Db } from "mongodb";
 import { siteConfig } from "@config/site";
+import { RUN_TIMEOUT_ERROR } from "@/lib/refresh/types";
 
 export const COLLECTIONS = {
   articles: "articles",
@@ -7,6 +8,9 @@ export const COLLECTIONS = {
 } as const;
 
 const ARTICLES_TTL_INDEX = "fetchedAt_ttl";
+// At most one refresh run may be "running": the lock in src/lib/refresh/lock.ts relies on it.
+const SINGLE_RUNNING_RUN_INDEX = "single_running_run";
+const DUPLICATE_KEY_ERROR = 11000;
 
 // Reuse one client per server process (and across dev hot reloads).
 const globalForMongo = globalThis as unknown as {
@@ -44,9 +48,46 @@ export async function closeDb(): Promise<void> {
   }
 }
 
+export function isDuplicateKeyError(error: unknown): boolean {
+  return error instanceof MongoServerError && error.code === DUPLICATE_KEY_ERROR;
+}
+
+// Indexes of refresh_runs. Safe to run repeatedly.
+export async function ensureRefreshRunIndexes(db?: Db): Promise<void> {
+  const database = db ?? (await getDb());
+  const runs = database.collection(COLLECTIONS.refreshRuns);
+  await runs.createIndex({ startedAt: -1 }, { name: "startedAt_desc" });
+
+  const createSingleRunningIndex = () =>
+    runs.createIndex(
+      { status: 1 },
+      {
+        name: SINGLE_RUNNING_RUN_INDEX,
+        unique: true,
+        partialFilterExpression: { status: "running" },
+      },
+    );
+
+  try {
+    await createSingleRunningIndex();
+  } catch (error) {
+    if (!isDuplicateKeyError(error)) {
+      throw error;
+    }
+    // Several runs are already "running" (data from before the index): keep the newest one.
+    const [newest] = await runs.find({ status: "running" }).sort({ startedAt: -1 }).limit(1).toArray();
+    await runs.updateMany(
+      { status: "running", _id: { $ne: newest._id } },
+      { $set: { status: "failed", error: RUN_TIMEOUT_ERROR, finishedAt: new Date() } },
+    );
+    await createSingleRunningIndex();
+  }
+}
+
 // Creates the indexes described in docs/ARCHITECTURE.md. Safe to run repeatedly.
 export async function ensureIndexes(db?: Db): Promise<void> {
   const database = db ?? (await getDb());
+  await ensureRefreshRunIndexes(database);
   const articles = database.collection(COLLECTIONS.articles);
   const ttlSeconds = siteConfig.retentionDays * 24 * 60 * 60;
 

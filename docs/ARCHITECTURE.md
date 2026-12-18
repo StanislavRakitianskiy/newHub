@@ -16,13 +16,17 @@
       │
       ▼
 POST /api/refresh  (сесія)
-      │  1. створює запис refresh_runs { status: "running" }
-      │  2. викликає вебхук n8n:
+      │  0. замок: якщо вже є running молодший за 15 хв, повертає його
+      │     { runId, status: "running", alreadyRunning: true } і більше нічого не робить;
+      │     running старший за 15 хв позначається failed (error: "timeout")
+      │  1. створює запис refresh_runs { status: "running", progress: 0/0, stats: нулі }
+      │  2. викликає вебхук n8n (таймаут 10 с):
       │       POST N8N_WEBHOOK_URL
       │       Header: X-Webhook-Secret: <N8N_WEBHOOK_SECRET>
       │       Body:   { "runId": "<id>" }
       │     n8n відповідає одразу (не чекає завершення)
-      │  3. повертає { runId, status }
+      │     n8n недоступний / не 2xx / таймаут → запуск failed, відповідь 502 { error, runId }
+      │  3. повертає { runId, status: "running", alreadyRunning: false }
       ▼
 n8n workflow
       │  1. GET /api/internal/config  (Header: X-Internal-Secret) → home + sections
@@ -33,8 +37,19 @@ n8n workflow
       │  6. upsert у articles
       │  7. оновлює refresh_runs → status "done" або "failed" (+ stats, error)
       ▼
-UI опитує GET /api/refresh/status кожні 3 секунди, доки status = "running"
+UI опитує GET /api/refresh/status кожні 3 секунди, доки status = "running";
+після "done" робить router.refresh(), і нові пости з'являються без перезавантаження
 ```
+
+Логіка замка — `src/lib/refresh/lock.ts`; атомарність гарантує унікальний частковий індекс
+`refresh_runs { status: 1 }` (лише для `status: "running"`): друга вставка падає з E11000,
+і запит отримує вже наявний запуск. Тому подвійний клік чи дві вкладки не створюють двох запусків.
+
+### Тестовий режим `MOCK_N8N=true`
+
+Next.js не викликає вебхук, а сам імітує запуск (`src/lib/refresh/mock-run.ts`, через `after()`):
+приблизно за 10 с додає 3–5 демо-постів (`demo: true`, один із них — у `home`), оновлює `progress`
+і наприкінці ставить `done` зі `stats`. Демо-пости прибирає `npm run seed:clear`.
 
 ## Колекція `articles`
 
@@ -65,13 +80,20 @@ UI опитує GET /api/refresh/status кожні 3 секунди, доки st
 | `stats`      | `{ found, new, summarized, skipped, errors }` (numbers) | Підсумкова статистика |
 | `error`      | string?                               | Текст помилки для `failed`            |
 
-Запуск, що висить у `running` довше **15 хвилин**, вважається завислим.
+Запуск, що висить у `running` довше **15 хвилин**, вважається завислим: його закриває як
+`failed` (`error: "timeout"`) наступний `POST /api/refresh` або `GET /api/refresh/status`.
+Одночасно може бути лише один запуск у `running` (унікальний частковий індекс).
+
+Оновлення від n8n мають фільтрувати за `{ _id: runId, status: "running" }`, щоб запізнілий
+запис не «воскресив» запуск, уже закритий за таймаутом.
 
 ## Індекси
 
 - `articles`: `{ urlHash: 1 }` — unique
 - `articles`: `{ sectionId: 1, tabId: 1, publishedAt: -1 }`
 - `articles`: `{ fetchedAt: 1 }` — TTL, `expireAfterSeconds: 3888000` (45 днів)
+- `refresh_runs`: `{ startedAt: -1 }`
+- `refresh_runs`: `{ status: 1 }` — unique, `partialFilterExpression: { status: "running" }`
 
 ## API
 
@@ -79,8 +101,8 @@ UI опитує GET /api/refresh/status кожні 3 секунди, доки st
 |------------------------------|--------------------------|------------------------------------|
 | `POST /api/auth/login`       | — (`{ password }`)       | `{ ok }` + cookie; 401, 429        |
 | `POST /api/auth/logout`      | сесія                    | 303 → `/login`, cookie очищено     |
-| `POST /api/refresh`          | сесія                    | `{ runId, status }`                |
-| `GET /api/refresh/status`    | сесія                    | останній запуск з `refresh_runs`   |
+| `POST /api/refresh`          | сесія                    | `{ runId, status: "running", alreadyRunning }`; 502 `{ error, runId }` — n8n недоступний |
+| `GET /api/refresh/status`    | сесія                    | `{ runId, status, progress, stats, startedAt, finishedAt, error, lastSuccessAt, stale }` останнього запуску (поля `null`, якщо запусків не було) |
 | `GET /api/internal/config`   | заголовок `X-Internal-Secret` | `{ home, sections }`          |
 
 ## Безпека

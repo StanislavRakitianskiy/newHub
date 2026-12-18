@@ -3,6 +3,14 @@ import { z } from "zod";
 import { sectionsConfig } from "@config/sections";
 import { HOME_SECTION_ID } from "@/lib/config";
 import { COLLECTIONS, getDb } from "@/lib/db";
+import {
+  isRunStuck,
+  type RefreshProgress,
+  type RefreshRunStatus,
+  type RefreshStats,
+} from "@/lib/refresh/types";
+
+export { STUCK_RUN_AFTER_MS, type RefreshRunStatus } from "@/lib/refresh/types";
 
 // ---- Types (see docs/ARCHITECTURE.md) ----
 
@@ -21,27 +29,19 @@ export interface ArticleDoc {
   publishedAt: Date;
   fetchedAt: Date;
   originalLength: number;
-  // Set only on records created by scripts/seed-demo.ts.
+  // Set only on demo records: scripts/seed-demo.ts and the MOCK_N8N refresh (removed by seed:clear).
   demo?: boolean;
 }
 
 export type Article = Omit<ArticleDoc, "_id"> & { id: string };
-
-export type RefreshRunStatus = "running" | "done" | "failed";
 
 export interface RefreshRunDoc {
   _id: ObjectId;
   status: RefreshRunStatus;
   startedAt: Date;
   finishedAt?: Date;
-  progress?: { done: number; total: number };
-  stats?: {
-    found: number;
-    new: number;
-    summarized: number;
-    skipped: number;
-    errors: number;
-  };
+  progress?: RefreshProgress;
+  stats?: RefreshStats;
   error?: string;
 }
 
@@ -51,7 +51,6 @@ export type RefreshRun = Omit<RefreshRunDoc, "_id"> & {
   isStuck: boolean;
 };
 
-export const STUCK_RUN_AFTER_MS = 15 * 60 * 1000;
 export const MAX_ARTICLES_LIMIT = 50;
 
 // ---- Mapping ----
@@ -60,11 +59,11 @@ function toArticle({ _id, ...rest }: ArticleDoc): Article {
   return { id: _id.toHexString(), ...rest };
 }
 
-function toRefreshRun({ _id, ...rest }: RefreshRunDoc, now = Date.now()): RefreshRun {
+function toRefreshRun({ _id, ...rest }: RefreshRunDoc, now = new Date()): RefreshRun {
   return {
     id: _id.toHexString(),
     ...rest,
-    isStuck: rest.status === "running" && now - rest.startedAt.getTime() > STUCK_RUN_AFTER_MS,
+    isStuck: rest.status === "running" && isRunStuck(rest.startedAt, now),
   };
 }
 

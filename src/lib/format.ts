@@ -80,3 +80,17 @@ export function formatRelative(date: Date, now: Date): string {
   if (diff < 7 * DAY_MS) return relativeFormat.format(-Math.floor(diff / DAY_MS), "day");
   return shortDateFormat.format(date);
 }
+
+const pluralRules = new Intl.PluralRules("uk");
+
+// Ukrainian noun form for a count: pluralUk(1 | 2 | 5, "новий пост", "нові пости", "нових постів").
+export function pluralUk(count: number, one: string, few: string, many: string): string {
+  switch (pluralRules.select(count)) {
+    case "one":
+      return one;
+    case "few":
+      return few;
+    default:
+      return many;
+  }
+}

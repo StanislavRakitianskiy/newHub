@@ -2,6 +2,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { siteConfig } from "@config/site";
 import { ArticleCard } from "@/components/ArticleCard";
+import { RefreshButton } from "@/components/RefreshButton";
 import { formatDateTime, formatLongDate, formatRelative, greetingFor, isStale } from "@/lib/format";
 import { getLastRun, getTopNews, type RefreshRun } from "@/lib/repo/articles";
 
@@ -66,8 +67,7 @@ async function HomeContent() {
           </h2>
           <LastRunInfo run={lastRun} now={now} />
         </div>
-        {/* The refresh button (Prompt-7) goes here. */}
-        <div data-slot="refresh-button" />
+        <RefreshButton variant="full" />
       </section>
     </>
   );
